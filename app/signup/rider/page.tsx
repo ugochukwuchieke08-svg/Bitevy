@@ -481,6 +481,13 @@ export default function RiderSignupPage() {
   if (!user) {
     return (
       <main className="min-h-screen bg-[#fff8f0] flex items-center justify-center p-5">
+        <button
+          type="button"
+          onClick={() => router.push("/home")}
+          className="mt-3 w-full rounded-2xl border border-gray-200 bg-white py-4 font-bold text-black transition hover:bg-orange-50"
+        >
+          Back to home
+        </button>
         <div className="w-full max-w-md rounded-3xl bg-white p-8 text-center shadow-sm">
           <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-orange-50 text-orange-600">
             <Bike size={27} />
@@ -514,6 +521,17 @@ export default function RiderSignupPage() {
   return (
     <main className="min-h-screen bg-[#fff8f0] px-4 py-6 sm:px-6">
       <div className="mx-auto w-full max-w-2xl">
+
+         {/* Back to home */}
+      <button
+        type="button"
+        onClick={() => router.push("/home")}
+        disabled={loading}
+        className="mb-6 inline-flex items-center gap-2 rounded-full border border-gray-200 bg-white px-4 py-2 text-sm font-semibold text-black shadow-sm transition hover:bg-orange-50 disabled:cursor-not-allowed disabled:opacity-50"
+      >
+        <ArrowLeft size={17} />
+        Back to home
+      </button>
 
         {/* Header */}
         <div className="mb-8">

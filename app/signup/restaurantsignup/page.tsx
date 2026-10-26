@@ -374,6 +374,17 @@ export default function RestaurantSignupPage() {
     <main className="min-h-screen bg-[#fff8f0] px-4 py-6 sm:px-6">
       <div className="mx-auto w-full max-w-2xl">
 
+       {/* Back to home */}
+      <button
+        type="button"
+        onClick={() => router.push("/home")}
+        disabled={submitting}
+        className="mb-6 inline-flex items-center gap-2 rounded-full border border-gray-200 bg-white px-4 py-2 text-sm font-semibold text-black shadow-sm transition hover:bg-orange-50 disabled:cursor-not-allowed disabled:opacity-50"
+      >
+        <ArrowLeft size={17} />
+        Back to home
+      </button>
+
         {/* Header */}
         <div className="mb-8">
           <p className="text-sm font-semibold text-orange-600">

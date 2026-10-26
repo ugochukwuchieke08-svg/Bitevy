@@ -33,6 +33,8 @@ type Order = {
 };
 
 export default function OrdersPage() {
+  const router = useRouter();
+  
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
   const [user, setUser] = useState<any>(null);
@@ -282,35 +284,42 @@ export default function OrdersPage() {
       <div className="max-w-2xl mx-auto">
 
         {/* Header */}
-        <div className="flex items-center justify-between mb-6">
-          <div>
-            <h1 className="text-3xl font-black text-black">
-              My Orders
-            </h1>
+<div className="flex items-center justify-between mb-6">
+  <div className="flex items-center gap-3">
+    <button
+      type="button"
+      onClick={() => router.back()}
+      aria-label="Go back"
+      className="w-10 h-10 flex items-center justify-center rounded-full bg-white border border-gray-200 text-black hover:bg-gray-100 transition-colors shrink-0"
+    >
+      <ArrowLeft size={22} />
+    </button>
 
-            {orders.length > 0 && (
-              <p className="text-sm text-gray-500 mt-1">
-                {orders.length}{" "}
-                {orders.length === 1
-                  ? "order"
-                  : "orders"}
-              </p>
-            )}
-          </div>
+    <div>
+      <h1 className="text-3xl font-black text-black">
+        My Orders
+      </h1>
 
-          {orders.length > 0 && (
-            <button
-              onClick={clearAllOrders}
-              disabled={clearingAll || !!deletingId}
-              className="flex items-center gap-2 px-3 py-2 rounded-xl text-red-500 font-bold text-sm hover:bg-red-50 disabled:opacity-50"
-            >
-              <Trash2 size={16} />
-              {clearingAll
-                ? "Clearing..."
-                : "Clear all"}
-            </button>
-          )}
-        </div>
+      {orders.length > 0 && (
+        <p className="text-sm text-gray-500 mt-1">
+          {orders.length}{" "}
+          {orders.length === 1 ? "order" : "orders"}
+        </p>
+      )}
+    </div>
+  </div>
+
+  {orders.length > 0 && (
+    <button
+      onClick={clearAllOrders}
+      disabled={clearingAll || !!deletingId}
+      className="flex items-center gap-2 px-3 py-2 rounded-xl text-red-500 font-bold text-sm hover:bg-red-50 disabled:opacity-50"
+    >
+      <Trash2 size={16} />
+      {clearingAll ? "Clearing..." : "Clear all"}
+    </button>
+  )}
+</div>
 
         {orders.length === 0 ? (
           <div className="bg-white rounded-3xl p-8 text-center">
