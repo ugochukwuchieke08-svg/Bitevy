@@ -115,7 +115,7 @@ export default async function Home() {
   });
   return (
    <RedirectIfNotLoggedIn>
-  <main className="flex min-h-screen flex-col bg-[#fff8f0] pb-24 md:h-screen md:min-h-0 md:overflow-hidden md:pb-0">
+  <main className="flex min-h-screen flex-col bg-[#fff8f0] pb-24 xl:h-screen xl:min-h-0 xl:overflow-hidden xl:pb-0">
 
       {/* Top App Bar */}
       <header className="sticky top-0 z-50 shrink-0 bg-[#fff8f0]/95 px-5 py-3 backdrop-blur md:relative md:px-8 lg:px-12">
@@ -143,9 +143,9 @@ export default async function Home() {
 
       {/* Content + desktop sidebar */}
      <div className="mx-auto flex min-h-0 w-full max-w-7xl flex-1 px-2 md:px-8 lg:px-12">
-  <div className="flex h-full min-h-0 w-full gap-8">
+  <div className="flex w-full min-h-0 gap-8 xl:h-full">
         {/* MAIN CONTENT */}
-  <div className="min-w-0 flex-1 overflow-y-auto pr-2 scrollbar-hide">
+  <div className="min-w-0 flex-1 pr-2 xl:overflow-y-auto scrollbar-hide">
 
           {/* Delivery + search row: stacked on mobile, side-by-side from tablet up */}
           <section className="mt-3 flex flex-col gap-3 md:flex-row md:items-center">
@@ -324,7 +324,7 @@ export default async function Home() {
          
 
         {/* Desktop-only profile sidebar, pulled from /account */}
-        <aside className="hidden min-h-0 w-72 shrink-0 overflow-y-auto pr-1 md:block lg:w-80">
+        <aside className="hidden min-h-0 w-72 shrink-0 overflow-y-auto pr-1 xl:block xl:w-80">
           <div className="space-y-5 pb-6">
 
             {/* Profile Card */}
