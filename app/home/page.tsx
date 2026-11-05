@@ -235,24 +235,19 @@ export default async function Home() {
               </Link>
             </div>
 
-            {/* Mobile: two horizontal-scroll rows. md+: single responsive grid */}
-            <div className="mt-5 flex gap-4 overflow-x-auto pb-3 scrollbar-hide md:hidden">
-              {firstRow.map((restaurant) => (
-                <RestaurantCard key={restaurant.id} restaurant={restaurant} />
-              ))}
-            </div>
+            {/* Popular Near You - Single Horizontal Scroll Row */}
+<div className="mt-5 flex gap-4 overflow-x-auto pb-4 scrollbar-hide snap-x snap-mandatory">
 
-            <div className="mt-4 flex gap-4 overflow-x-auto pb-3 scrollbar-hide md:hidden">
-              {secondRow.map((restaurant) => (
-                <RestaurantCard key={restaurant.id} restaurant={restaurant} />
-              ))}
-            </div>
+  {restaurants?.map((restaurant) => (
+    <div
+      key={restaurant.id}
+      className="w-[260px] md:w-[280px] shrink-0 snap-start"
+    >
+      <RestaurantCard restaurant={restaurant} />
+    </div>
+  ))}
 
-            <div className="mt-5 hidden md:grid md:grid-cols-2 lg:grid-cols-3 gap-5">
-              {restaurants?.map((restaurant) => (
-                <RestaurantCard key={restaurant.id} restaurant={restaurant} />
-              ))}
-            </div>
+</div>
 
           </section>
 
