@@ -35,35 +35,21 @@ export function useAdmin(): AdminStatus {
 
       setUserId(user.id);
 
-      const { data: profile, error: profileError } =
-        await supabase
-          .from("profiles")
-          .select("role")
-          .eq("id", user.id)
-          .maybeSingle();
+      const { data, error } = await supabase
+        .from("admins")
+        .select("user_id")
+        .eq("user_id", user.id)
+        .maybeSingle();
 
-      if (profileError) {
-        console.error(
-          "Failed to check admin role:",
-          profileError
-        );
-
+      if (error) {
+        console.error("Failed to check admin access:", error);
         setAllowed(false);
         return;
       }
 
-      if (profile?.role !== "admin") {
-        setAllowed(false);
-        return;
-      }
-
-      setAllowed(true);
+      setAllowed(!!data);
     } catch (error) {
-      console.error(
-        "Admin access check failed:",
-        error
-      );
-
+      console.error("Admin access check failed:", error);
       setAllowed(false);
     } finally {
       setLoading(false);

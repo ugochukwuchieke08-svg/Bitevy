@@ -173,264 +173,140 @@ export async function POST(req: NextRequest) {
     }
 
     // ============================================================
-    // SHORT FLUTTERWAVE REFERENCE
     // ============================================================
-    //
-    // Flutterwave references must stay within their length limit.
-    //
-    // Example:
-    // BTV-R-398e968f-R1
-    //
-    // ============================================================
+// RIDER PAYOUT — MANUAL PAYMENT
+// ============================================================
 
-    const reference = `BTV-R-${String(order.id).slice(0, 8)}-R1`;
 
-    // ============================================================
-    // CHECK EXISTING PAYOUT
-    // ============================================================
 
-    const {
-      data: existingPayout,
-      error: existingPayoutError,
-    } = await supabase
+// ============================================================
+// CHECK EXISTING PAYOUT
+// ============================================================
+
+const {
+  data: existingPayout,
+  error: existingPayoutError,
+} = await supabase
+  .from("rider_payouts")
+  .select("id, status, flutterwave_reference")
+  .eq("order_id", order.id)
+  .maybeSingle();
+
+if (existingPayoutError) {
+  console.error("Existing payout lookup failed:", existingPayoutError);
+
+  return NextResponse.json(
+    { error: "Failed to check rider payout status." },
+    { status: 500 }
+  );
+}
+
+// ============================================================
+// MARK ORDER AS DELIVERED
+// ============================================================
+
+if (!alreadyDelivered) {
+  const {
+    data: updatedOrder,
+    error: updateError,
+  } = await supabase
+    .from("orders")
+    .update({
+      status: "delivered",
+      delivery_pin_verified: true,
+      delivered_at: new Date().toISOString(),
+    })
+    .eq("id", order.id)
+    .eq("rider_id", riderId)
+    .eq("status", "out_for_delivery")
+    .eq("delivery_pin_verified", false)
+    .select("id, status, delivered_at")
+    .single();
+
+  if (updateError || !updatedOrder) {
+    console.error("Failed to mark delivered:", updateError);
+
+    return NextResponse.json(
+      { error: "Delivery was not completed. Please retry." },
+      { status: 400 }
+    );
+  }
+}
+
+// ============================================================
+// CREATE OR PRESERVE MANUAL PAYOUT RECORD
+// ============================================================
+
+let payoutStatus = "pending";
+
+if (existingPayout) {
+  if (existingPayout.status === "paid") {
+    payoutStatus = "paid";
+  } else if (existingPayout.status === "processing") {
+    // Legacy automatic transfer may still need reconciliation.
+    payoutStatus = "processing";
+  } else if (existingPayout.status === "pending") {
+    payoutStatus = "pending";
+  } else if (existingPayout.status === "failed") {
+    const { error: retryError } = await supabase
       .from("rider_payouts")
-      .select(`
-        id,
-        status,
-        flutterwave_reference,
-        flutterwave_transfer_id,
-        failure_reason,
-        next_attempt_at
-      `)
-      .eq("order_id", order.id)
-      .maybeSingle();
+      .update({
+        status: "pending",
+        failure_reason: null,
+        next_attempt_at: null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", existingPayout.id);
 
-    if (existingPayoutError) {
-      console.error(
-        "Existing payout lookup failed:",
-        existingPayoutError
-      );
+    if (retryError) {
+      console.error("Failed to reset payout:", retryError);
 
       return NextResponse.json(
         {
-          error: "Failed to check rider payout status.",
+          error:
+            "Order delivered, but its payout record could not be updated.",
         },
         { status: 500 }
       );
     }
 
-    // ============================================================
-    // MARK ORDER AS DELIVERED FIRST
-    // ============================================================
-    //
-    // Delivery must never depend on Flutterwave payout.
-    //
-    // ============================================================
+    payoutStatus = "pending";
+  }
+} else {
+  const reference = `BTV-MANUAL-${order.id}`;
 
-    if (!alreadyDelivered) {
-      const {
-        data: updatedOrder,
-        error: updateError,
-      } = await supabase
-        .from("orders")
-        .update({
-          status: "delivered",
-          delivery_pin_verified: true,
-          delivered_at: new Date().toISOString(),
-        })
-        .eq("id", order.id)
-        .eq("rider_id", riderId)
-        .eq("status", "out_for_delivery")
-        .eq("delivery_pin_verified", false)
-        .select("id, status, delivered_at")
-        .single();
+  const {
+    data: payout,
+    error: payoutInsertError,
+  } = await supabase
+    .from("rider_payouts")
+    .insert({
+      rider_id: order.rider_id,
+      order_id: order.id,
+      amount,
+      currency: "NGN",
+      flutterwave_reference: reference,
+      status: "pending",
+      failure_reason: null,
+      next_attempt_at: null,
+    })
+    .select("id")
+    .single();
 
-      if (updateError || !updatedOrder) {
-        console.error(
-          "Failed to mark delivered:",
-          updateError
-        );
+  if (payoutInsertError || !payout) {
+    console.error("Payout insert failed:", payoutInsertError);
 
-        return NextResponse.json(
-          {
-            error:
-              "Delivery was not completed. Please retry.",
-          },
-          { status: 400 }
-        );
-      }
-    }
+    return NextResponse.json(
+      {
+        error:
+          "Order was delivered, but the rider payout record could not be created.",
+      },
+      { status: 500 }
+    );
+  }
 
-    // ============================================================
-    // CREATE / UPDATE RIDER PAYOUT QUEUE
-    // ============================================================
-    //
-    // IMPORTANT:
-    //
-    // This route DOES NOT transfer money.
-    //
-    // It only creates/queues the payout.
-    //
-    // The DigitalOcean worker handles Flutterwave transfers.
-    //
-    // ============================================================
-
-    let payoutStatus = "pending";
-    let payoutErrorMessage: string | null = null;
-
-    // ============================================================
-    // EXISTING PAYOUT
-    // ============================================================
-
-    if (existingPayout) {
-      // ----------------------------------------------------------
-      // ALREADY PAID
-      // ----------------------------------------------------------
-
-      if (existingPayout.status === "paid") {
-        payoutStatus = "paid";
-        payoutErrorMessage = null;
-      }
-
-      // ----------------------------------------------------------
-      // PROCESSING
-      // ----------------------------------------------------------
-
-      else if (existingPayout.status === "processing") {
-        payoutStatus = "processing";
-        payoutErrorMessage = null;
-      }
-
-      // ----------------------------------------------------------
-      // PENDING
-      // ----------------------------------------------------------
-
-      else if (existingPayout.status === "pending") {
-        payoutStatus = "pending";
-        payoutErrorMessage = existingPayout.failure_reason;
-
-        const { error: queueError } = await supabase
-          .from("rider_payouts")
-          .update({
-            next_attempt_at: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
-          })
-          .eq("id", existingPayout.id);
-
-        if (queueError) {
-          console.error(
-            "Failed to refresh payout queue:",
-            queueError
-          );
-        }
-      }
-
-      // ----------------------------------------------------------
-      // FAILED
-      // ----------------------------------------------------------
-
-      else if (existingPayout.status === "failed") {
-        const { error: retryError } = await supabase
-          .from("rider_payouts")
-          .update({
-            status: "pending",
-            failure_reason: null,
-            next_attempt_at: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
-          })
-          .eq("id", existingPayout.id);
-
-        if (retryError) {
-          console.error(
-            "Failed to requeue rider payout:",
-            retryError
-          );
-
-          payoutStatus = "failed";
-          payoutErrorMessage =
-            "Order delivered, but rider payout could not be queued.";
-        } else {
-          payoutStatus = "pending";
-          payoutErrorMessage = null;
-        }
-      }
-    }
-
-    // ============================================================
-    // NO EXISTING PAYOUT
-    // ============================================================
-
-    else {
-      const { data: riderApplication, error: riderError } =
-        await supabase
-          .from("rider_applications")
-          .select(`
-            user_id,
-            status,
-            flutterwave_beneficiary_id
-          `)
-          .eq("user_id", order.rider_id)
-          .eq("status", "active")
-          .maybeSingle();
-
-      let initialFailureReason: string | null = null;
-
-      if (riderError) {
-        console.error(
-          "Rider payout details lookup failed:",
-          riderError
-        );
-
-        initialFailureReason =
-          "Failed to verify rider payout details.";
-      } else if (!riderApplication) {
-        initialFailureReason =
-          "Active rider application not found.";
-      } else if (
-        !riderApplication.flutterwave_beneficiary_id
-      ) {
-        initialFailureReason =
-          "This rider does not have a Flutterwave payout beneficiary.";
-      }
-
-      const {
-        data: payout,
-        error: payoutInsertError,
-      } = await supabase
-        .from("rider_payouts")
-        .insert({
-          rider_id: order.rider_id,
-          order_id: order.id,
-          amount,
-          currency: "NGN",
-          flutterwave_reference: reference,
-          status: "pending",
-          failure_reason: initialFailureReason,
-          next_attempt_at: new Date().toISOString(),
-        })
-        .select()
-        .single();
-
-      if (payoutInsertError || !payout) {
-        console.error(
-          "Payout insert failed:",
-          payoutInsertError
-        );
-
-        return NextResponse.json(
-          {
-            error:
-              "Order was delivered, but rider payout could not be queued.",
-          },
-          { status: 500 }
-        );
-      }
-
-      payoutStatus = "pending";
-      payoutErrorMessage = initialFailureReason;
-    }
-
-    // ============================================================
+  payoutStatus = "pending";
+}
     // CUSTOMER NOTIFICATION
     // ============================================================
 
@@ -520,12 +396,11 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      message: alreadyDelivered
-        ? "Order is already delivered. Rider payout is queued."
-        : "Order delivered successfully. Rider payout is pending.",
+     message: alreadyDelivered
+  ? "Order is already delivered. Rider payout is awaiting manual payment."
+  : "Order delivered successfully. Rider payout is awaiting manual payment.",
       payout: {
         status: payoutStatus,
-        error: payoutErrorMessage,
       },
     });
   } catch (error) {

@@ -4,7 +4,7 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
 
 export async function POST(req: NextRequest) {
   try {
-    // 1. Check logged-in admin
+    // 1. Authenticate admin
     const supabase = await createServerSupabaseClient();
 
     const {
@@ -19,286 +19,179 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 2. Check admin permission
-    const { data: profile, error: profileError } = await supabase
-      .from("profiles")
-      .select("role")
-      .eq("id", user.id)
-      .single();
+    // 2. Verify admin using the admins table
+    const { data: admin, error: adminError } = await supabaseAdmin
+      .from("admins")
+      .select("user_id")
+      .eq("user_id", user.id)
+      .maybeSingle();
 
-    if (profileError || profile?.role !== "admin") {
+    if (adminError || !admin) {
       return NextResponse.json(
         { error: "Unauthorized." },
         { status: 403 }
       );
     }
 
-    // 3. Get order ID
-    const { orderId } = await req.json();
+    // 3. Read request
+    const {
+      orderId,
+      flutterwaveReference,
+      flutterwaveTransferId,
+    } = await req.json();
 
-    if (!orderId) {
+    if (
+      !orderId ||
+      typeof flutterwaveReference !== "string" ||
+      !flutterwaveReference.trim()
+    ) {
       return NextResponse.json(
-        { error: "Order ID is required." },
+        {
+          error: "Order ID and Flutterwave reference are required.",
+        },
         { status: 400 }
       );
     }
 
-    // 4. Get order
+    const reference = flutterwaveReference.trim();
+    const transferId =
+      typeof flutterwaveTransferId === "string"
+        ? flutterwaveTransferId.trim() || null
+        : null;
+
+    if (reference.length > 200) {
+      return NextResponse.json(
+        { error: "Invalid Flutterwave reference." },
+        { status: 400 }
+      );
+    }
+
+    // 4. Verify order
     const { data: order, error: orderError } = await supabaseAdmin
       .from("orders")
-      .select(`
-        id,
-        rider_id,
-        rider_amount,
-        status
-      `)
+      .select("id, rider_id, rider_amount, status")
       .eq("id", orderId)
-      .single();
+      .maybeSingle();
 
     if (orderError || !order) {
-      console.error("Order lookup error:", orderError);
-
       return NextResponse.json(
         { error: "Order not found." },
         { status: 404 }
       );
     }
 
-    // 5. Make sure rider exists
-    if (!order.rider_id) {
+    if (order.status !== "delivered") {
       return NextResponse.json(
-        { error: "This order has no assigned rider." },
+        { error: "Only delivered orders can be paid." },
         { status: 400 }
       );
     }
 
-    // 6. Only pay after delivery
-    if (order.status !== "delivered") {
+    if (!order.rider_id) {
+      return NextResponse.json(
+        { error: "No rider is assigned to this order." },
+        { status: 400 }
+      );
+    }
+
+    // 5. Find payout record
+    const { data: payout, error: payoutError } = await supabaseAdmin
+      .from("rider_payouts")
+      .select("*")
+      .eq("order_id", order.id)
+      .maybeSingle();
+
+    if (payoutError || !payout) {
+      return NextResponse.json(
+        { error: "Rider payout record not found." },
+        { status: 404 }
+      );
+    }
+
+    // 6. Verify payout belongs to this order and rider
+    if (payout.rider_id !== order.rider_id) {
+      return NextResponse.json(
+        { error: "Payout rider does not match the order." },
+        { status: 400 }
+      );
+    }
+
+    const amount = Number(order.rider_amount);
+
+    if (
+      !Number.isFinite(amount) ||
+      amount <= 0 ||
+      Number(payout.amount) !== amount
+    ) {
+      return NextResponse.json(
+        { error: "Payout amount does not match the order." },
+        { status: 400 }
+      );
+    }
+
+    // 7. Prevent duplicate payment recording
+    if (payout.status === "paid") {
+      return NextResponse.json(
+        { error: "This rider payout has already been recorded as paid." },
+        { status: 409 }
+      );
+    }
+
+    // Do not manually mark an old automatic transfer as paid
+    // without first checking its actual Flutterwave status.
+    if (payout.status === "processing") {
       return NextResponse.json(
         {
           error:
-            "Rider can only be paid after the order is delivered.",
-        },
-        { status: 400 }
-      );
-    }
-
-    // 7. Validate payout amount
-    const amount = Number(order.rider_amount);
-
-    if (!Number.isFinite(amount) || amount <= 0) {
-      return NextResponse.json(
-        { error: "Invalid rider payout amount." },
-        { status: 400 }
-      );
-    }
-
-    // 8. Check for an existing payout
-    const { data: existingPayout, error: existingPayoutError } =
-      await supabaseAdmin
-        .from("rider_payouts")
-        .select(
-          "id, status, flutterwave_reference, flutterwave_transfer_id"
-        )
-        .eq("order_id", order.id)
-        .maybeSingle();
-
-    if (existingPayoutError) {
-      console.error(
-        "Existing payout lookup error:",
-        existingPayoutError
-      );
-
-      return NextResponse.json(
-        { error: "Failed to check existing rider payout." },
-        { status: 500 }
-      );
-    }
-
-    if (
-      existingPayout &&
-      ["pending", "processing", "successful"].includes(
-        existingPayout.status
-      )
-    ) {
-      return NextResponse.json(
-        {
-          error: "This order already has a rider payout.",
-          payout: existingPayout,
+            "This payout has an existing processing transfer. Verify it in Flutterwave before proceeding.",
         },
         { status: 409 }
       );
     }
 
-    // 9. Get rider Flutterwave beneficiary
-    const { data: riderApplication, error: riderError } =
-      await supabaseAdmin
-        .from("rider_applications")
-        .select(`
-          user_id,
-          status,
-          flutterwave_beneficiary_id
-        `)
-        .eq("user_id", order.rider_id)
-        .eq("status", "active")
-        .maybeSingle();
-
-    if (riderError) {
-      console.error("Rider lookup error:", riderError);
-
+    if (!["pending", "failed"].includes(payout.status)) {
       return NextResponse.json(
-        { error: "Failed to find rider payout details." },
-        { status: 500 }
-      );
-    }
-
-    if (!riderApplication) {
-      return NextResponse.json(
-        { error: "Active rider application not found." },
-        { status: 404 }
-      );
-    }
-
-    if (!riderApplication.flutterwave_beneficiary_id) {
-      return NextResponse.json(
-        {
-          error:
-            "This rider does not have a Flutterwave payout beneficiary.",
-        },
+        { error: "This payout cannot be updated." },
         { status: 400 }
       );
     }
 
-    // 10. Make sure Flutterwave secret exists
-    const secretKey = process.env.FLW_SECRET_KEY;
-
-    if (!secretKey) {
-      console.error("FLW_SECRET_KEY is missing.");
-
-      return NextResponse.json(
-        { error: "Flutterwave configuration error." },
-        { status: 500 }
-      );
-    }
-
-    // 11. Create unique reference
-    const reference = `BTV-RIDER-${order.id}-${Date.now()}`;
-
-    // 12. Create payout record first
-    const { data: payout, error: payoutInsertError } =
-      await supabaseAdmin
-        .from("rider_payouts")
-        .insert({
-          rider_id: order.rider_id,
-          order_id: order.id,
-          amount,
-          currency: "NGN",
-          flutterwave_reference: reference,
-          status: "processing",
-        })
-        .select()
-        .single();
-
-    if (payoutInsertError || !payout) {
-      console.error(
-        "Payout record creation error:",
-        payoutInsertError
-      );
-
-      return NextResponse.json(
-        {
-          error:
-            "Could not create payout record. No money was sent.",
-        },
-        { status: 500 }
-      );
-    }
-
-    // 13. Initiate Flutterwave transfer
-    const flutterwaveResponse = await fetch(
-      "https://api.flutterwave.com/v3/transfers",
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${secretKey}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          beneficiary: Number(
-            riderApplication.flutterwave_beneficiary_id
-          ),
-          amount,
-          currency: "NGN",
-          debit_currency: "NGN",
-          reference,
-          narration: `Bitevy rider payout for order ${order.id}`,
-        }),
-      }
-    );
-
-    const flutterwaveData = await flutterwaveResponse.json();
-
-    console.log("FLUTTERWAVE RIDER PAYOUT RESPONSE:", {
-      status: flutterwaveResponse.status,
-      data: flutterwaveData,
-    });
-
-    // 14. Flutterwave rejected the transfer
-    if (
-      !flutterwaveResponse.ok ||
-      flutterwaveData.status !== "success"
-    ) {
-      const failureReason =
-        flutterwaveData.message ||
-        "Flutterwave transfer failed.";
-
+    // 8. Record the manual payment
+    const { data: updatedPayout, error: updateError } =
       await supabaseAdmin
         .from("rider_payouts")
         .update({
-          status: "failed",
-          failure_reason: failureReason,
+          flutterwave_reference: reference,
+          flutterwave_transfer_id: transferId,
+          status: "paid",
+          failure_reason: null,
+          next_attempt_at: null,
           updated_at: new Date().toISOString(),
         })
-        .eq("id", payout.id);
+        .eq("id", payout.id)
+        .eq("status", payout.status)
+        .select()
+        .maybeSingle();
+
+    if (updateError || !updatedPayout) {
+      console.error("Manual payout recording failed:", updateError);
 
       return NextResponse.json(
         {
-          error: failureReason,
+          error:
+            "Could not record payment. The payout may have been updated already.",
         },
-        { status: 400 }
+        { status: 409 }
       );
     }
 
-    // 15. Save Flutterwave transfer ID
-    const transferId = flutterwaveData.data?.id
-      ? String(flutterwaveData.data.id)
-      : null;
-
-    await supabaseAdmin
-      .from("rider_payouts")
-      .update({
-        flutterwave_transfer_id: transferId,
-        status: "processing",
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", payout.id);
-
     return NextResponse.json({
       success: true,
-      message: "Rider payout initiated successfully.",
-      payout: {
-        id: payout.id,
-        orderId: order.id,
-        riderId: order.rider_id,
-        amount,
-        currency: "NGN",
-        reference,
-        flutterwaveTransferId: transferId,
-        status: "processing",
-      },
+      message: "Manual rider payment recorded successfully.",
+      payout: updatedPayout,
     });
   } catch (error) {
-    console.error("Rider payout error:", error);
+    console.error("Manual rider payout error:", error);
 
     return NextResponse.json(
       { error: "Internal Server Error." },

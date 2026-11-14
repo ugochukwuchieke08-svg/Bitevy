@@ -22,28 +22,19 @@ export async function POST(req: NextRequest) {
 
     // Check admin permission
     // This assumes admin users are identified by profiles.role = "admin"
-    const { data: adminProfile, error: adminError } = await supabaseAdmin
-  .from("profiles")
-  .select("role")
-  .eq("id", user.id)
-  .single();
+   // Check admin permission
+const { data: adminRecord, error: adminError } =
+  await supabaseAdmin
+    .from("admins")
+    .select("user_id")
+    .eq("user_id", user.id)
+    .maybeSingle();
 
-if (adminError || adminProfile?.role !== "admin") {
-  console.error("ADMIN CHECK FAILED:", {
-    userId: user.id,
-    adminError,
-    adminProfile,
-  });
+if (adminError || !adminRecord) {
+  console.error("ADMIN CHECK FAILED:", adminError);
 
   return NextResponse.json(
-    {
-      error: "Admin check failed.",
-      debug: {
-        hasProfile: !!adminProfile,
-        role: adminProfile?.role ?? null,
-        hasAdminError: !!adminError,
-      },
-    },
+    { error: "Admin access required." },
     { status: 403 }
   );
 }
@@ -71,11 +62,7 @@ if (adminError || adminProfile?.role !== "admin") {
         .select(`
           id,
           user_id,
-          status,
-          bank_code,
-          bank_name,
-          account_number,
-          account_name
+          status
         `)
         .eq("id", applicationId)
         .single();
@@ -97,72 +84,6 @@ if (adminError || adminProfile?.role !== "admin") {
       );
     }
 
-    // Create Flutterwave payout beneficiary
-let flutterwaveBeneficiaryId: string | null = null;
-
-if (decision === "approve") {
-  if (
-    !application.bank_code ||
-    !application.bank_name ||
-    !application.account_number ||
-    !application.account_name
-  ) {
-    return NextResponse.json(
-      { error: "Rider bank details are incomplete." },
-      { status: 400 }
-    );
-  }
-
-  const payoutResponse = await fetch(
-  "https://payout.bitevy.app/create-recipient",
-  {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-bitevy-secret": process.env.BITEVY_PAYOUT_SECRET!,
-    },
-    body: JSON.stringify({
-      applicationId: application.id,
-      bankCode: application.bank_code,
-      accountNumber: application.account_number,
-    }),
-  }
-);
-
-const payoutData = await payoutResponse.json();
-
-console.log("BITEVY PAYOUT RECIPIENT RESPONSE:", {
-  status: payoutResponse.status,
-  data: payoutData,
-});
-
-if (!payoutResponse.ok || !payoutData.ok) {
-  return NextResponse.json(
-    {
-      error:
-        payoutData.error ||
-        "Failed to create Flutterwave payout recipient.",
-    },
-    { status: 400 }
-  );
-}
-
-flutterwaveBeneficiaryId = String(payoutData.recipientId);
-
-if (!flutterwaveBeneficiaryId.startsWith("rcb_")) {
-  console.error(
-    "INVALID FLUTTERWAVE V4 RECIPIENT ID:",
-    flutterwaveBeneficiaryId
-  );
-
-  return NextResponse.json(
-    {
-      error: "Invalid Flutterwave V4 recipient ID.",
-    },
-    { status: 500 }
-  );
-}
-}
 
     const newStatus =
       decision === "approve" ? "active" : "rejected";
@@ -176,7 +97,6 @@ if (!flutterwaveBeneficiaryId.startsWith("rcb_")) {
           decision === "approve" ? new Date().toISOString() : null,
         approved_by:
           decision === "approve" ? user.id : null,
-          flutterwave_beneficiary_id: flutterwaveBeneficiaryId,
       })
       .eq("id", applicationId);
 
