@@ -1,6 +1,6 @@
-
 import Link from "next/link";
 import {
+  ArrowLeft,
   ArrowRight,
   Clock3,
   MapPin,
@@ -77,25 +77,28 @@ export default async function RestaurantOrdersPage() {
     <main className="min-h-screen bg-[#fff8f0]">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10">
 
+        {/* Back Navigation */}
+        <Link
+          href="/restaurant/dashboard"
+          className="inline-flex items-center gap-2 mb-8 px-4 py-2.5 rounded-xl bg-white border border-black/5 text-gray-700 font-semibold text-sm hover:bg-orange-50 hover:text-orange-600 transition-all shadow-sm"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          Back to Dashboard
+        </Link>
+
         {/* Header */}
         <div className="mb-8">
-          <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
-            <div>
-              <p className="text-sm font-semibold text-orange-600 mb-1">
-                Restaurant Dashboard
-              </p>
+          <p className="text-sm font-semibold text-orange-600 mb-2">
+            {restaurant.name}
+          </p>
 
-              <h1 className="text-3xl sm:text-4xl font-black text-black tracking-tight">
-                Orders
-              </h1>
+          <h1 className="text-3xl sm:text-4xl font-black text-black tracking-tight">
+            Orders
+          </h1>
 
-              <p className="text-gray-500 mt-2">
-                Manage incoming orders and keep your customers updated.
-              </p>
-            </div>
-
-           
-          </div>
+          <p className="text-gray-500 mt-2">
+            Manage incoming orders and keep your customers updated.
+          </p>
         </div>
 
         {/* Realtime Orders */}
@@ -152,8 +155,6 @@ function OrderSection({
               className="group block bg-white rounded-3xl border border-black/5 shadow-sm hover:shadow-md transition-all duration-200 overflow-hidden"
             >
               <div className="p-5 sm:p-6">
-
-                {/* Top row */}
                 <div className="flex items-start justify-between gap-4">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 mb-1">
@@ -183,7 +184,6 @@ function OrderSection({
                   </div>
                 </div>
 
-                {/* Customer information */}
                 <div className="mt-5 grid sm:grid-cols-2 gap-3">
                   <div className="flex items-start gap-3 rounded-2xl bg-gray-50 p-3">
                     <Phone className="w-4 h-4 text-gray-400 mt-0.5 shrink-0" />
@@ -214,7 +214,6 @@ function OrderSection({
                   </div>
                 </div>
 
-                {/* Bottom action */}
                 <div className="mt-5 pt-4 border-t border-gray-100 flex items-center justify-between">
                   <span className="text-sm font-semibold text-gray-500">
                     View order details
@@ -224,7 +223,6 @@ function OrderSection({
                     <ArrowRight className="w-4 h-4 text-gray-500 group-hover:text-white transition-colors" />
                   </div>
                 </div>
-
               </div>
             </Link>
           ))}
@@ -254,4 +252,3 @@ function formatOrderTime(date: string) {
     month: "short",
   });
 }
-
