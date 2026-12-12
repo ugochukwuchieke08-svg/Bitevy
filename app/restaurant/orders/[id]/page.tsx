@@ -1,7 +1,8 @@
 import { notFound, redirect } from "next/navigation";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import OrderActions from "@/components/OrderActions";
-
+import Link from "next/link";
+import { ArrowLeft } from "lucide-react";
 export default async function OrderDetails({
   params,
 }: {
@@ -41,6 +42,15 @@ export default async function OrderDetails({
 
   return (
     <main className="min-h-screen bg-[#fff8f0] p-5">
+
+      <Link
+        href="/restaurant/orders"
+        className="inline-flex items-center gap-2 text-gray-600 hover:text-orange-600 font-semibold transition-colors mb-5"
+      >
+        <ArrowLeft size={20} />
+        Back to Orders
+      </Link>
+      
       <h1 className="text-3xl font-black text-black">
         Order #{order.id}
       </h1>
